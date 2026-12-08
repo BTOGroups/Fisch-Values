@@ -1547,13 +1547,47 @@ async function scanBase(src) {
   return c;
 }
 function scanLook(base, kind) {
-  const c = document.createElement("canvas"); c.width = base.width; c.height = base.height;
-  const im = base.getContext("2d").getImageData(0, 0, base.width, base.height), p = im.data;
-  for (let i = 0; i < p.length; i += 4) {
-    const v = kind === "bright" ? (Math.max(p[i], p[i + 1], p[i + 2]) >= 215 ? 0 : 255)
-      : Math.round(p[i] * .299 + p[i + 1] * .587 + p[i + 2] * .114);
-    p[i] = p[i + 1] = p[i + 2] = v; p[i + 3] = 255;
+  const W = base.width, H = base.height, c = document.createElement("canvas"); c.width = W; c.height = H;
+  const im = base.getContext("2d").getImageData(0, 0, W, H), p = im.data, n = W * H;
+  if (kind === "plain") {
+    for (let i = 0; i < p.length; i += 4) { const v = Math.round(p[i] * .299 + p[i + 1] * .587 + p[i + 2] * .114); p[i] = p[i + 1] = p[i + 2] = v; p[i + 3] = 255 }
+    c.getContext("2d").putImageData(im, 0, 0);
+    return c;
   }
+  /* light text. A pixel counts when it is bright, or clearly brighter than what is around it (grey or coloured
+     text on a dark panel). Then every patch too big to be a letter is dropped: a light panel, the sky, an icon.
+     White text with a dark outline on a light background survives that, because the outline cuts it loose. */
+  const v = new Uint8Array(n), W1 = W + 1, sum = new Uint32Array(W1 * (H + 1));
+  for (let y = 0, i = 0; y < H; y++) {
+    let row = 0; const o = (y + 1) * W1 + 1, up = y * W1 + 1;
+    for (let x = 0; x < W; x++, i++) { const j = i * 4, m = Math.max(p[j], p[j + 1], p[j + 2]); v[i] = m; row += m; sum[o + x] = sum[up + x] + row }
+  }
+  const on = new Uint8Array(n), rad = 28;
+  for (let y = 0, i = 0; y < H; y++) {
+    const a = Math.max(0, y - rad) * W1, b = Math.min(H, y + rad + 1) * W1, rows = (b - a) / W1;
+    for (let x = 0; x < W; x++, i++) {
+      const m = v[i];
+      if (m >= 215) on[i] = 1;
+      else if (m >= 120) {
+        const x0 = Math.max(0, x - rad), x1 = Math.min(W, x + rad + 1);
+        if (m > (sum[b + x1] - sum[a + x1] - sum[b + x0] + sum[a + x0]) / ((x1 - x0) * rows) + 50) on[i] = 1;
+      }
+    }
+  }
+  const q = new Int32Array(n);
+  for (let s = 0; s < n; s++) if (on[s] === 1) {
+    let head = 0, tail = 0, x0 = W, x1 = 0, y0 = H, y1 = 0;
+    q[tail++] = s; on[s] = 2;
+    while (head < tail) {
+      const i = q[head++], x = i % W, y = (i - x) / W;
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      for (let dy = -1; dy <= 1; dy++) { const yy = y + dy; if (yy < 0 || yy >= H) continue;
+        for (let dx = -1; dx <= 1; dx++) { const xx = x + dx; if (xx < 0 || xx >= W) continue;
+          const j = yy * W + xx; if (on[j] === 1) { on[j] = 2; q[tail++] = j } } }
+    }
+    if (tail > 9000 || y1 - y0 > 150 || x1 - x0 > 700) for (let k = 0; k < tail; k++) on[q[k]] = 0;
+  }
+  for (let i = 0, j = 0; i < n; i++, j += 4) { p[j] = p[j + 1] = p[j + 2] = on[i] ? 0 : 255; p[j + 3] = 255 }
   c.getContext("2d").putImageData(im, 0, 0);
   return c;
 }
@@ -1574,7 +1608,11 @@ function ocrNames() {
     if (num.join("") !== w.join("")) add(ocrKey(num.join("")), it);
     if (w[0] === "the" && w.slice(1).join("").length >= 6) add(ocrKey(w.slice(1).join("")), it);
   }
-  return { exact, list, memo: new Map() };
+  const starts = new Map();      // the first 8 or more letters of a name, when no other name starts that way
+  for (const [k, , it] of list) for (let n = 8; n < k.length; n++) { const s = k.slice(0, n); starts.set(s, starts.has(s) && starts.get(s) !== it ? null : it) }
+  const words = new Set();       // every word of 4 letters or more that a name is made of
+  for (const it of items) for (const w of it.name.replace(/[’']/g, "").split(/[^A-Za-z0-9]+/)) { const k = ocrKey(w); if (k.length >= 4) words.add(k) }
+  return { exact, list, starts, words, memo: new Map() };
 }
 function editDist(a, b, max) {      // typos between two strings (a swap of neighbours counts once), max + 1 when over max
   const n = a.length, m = b.length; if (Math.abs(n - m) > max) return max + 1;
@@ -1600,9 +1638,10 @@ function ocrNear(key, idx) {
   const n = key.length, sure = ocrTypos(n), max = n >= 9 ? sure + 1 : sure, snd = ocrSound(key), hits = new Map();
   if (max) for (const [k, ks, it] of idx.list) {
     if (k.length < 5 || Math.abs(k.length - n) > max + 1) continue;
-    let d = editDist(key, k, max);
+    const far = k[0] !== key[0] && k[k.length - 1] !== key[n - 1];      // neither end the same: one wrong letter at most
+    let d = editDist(key, k, far ? 1 : max);
     if (d > 1 && editDist(snd, ks, 1) <= 1) d = 1;                // sounds the same, give or take a letter
-    if (d > max || (d > 1 && k[0] !== key[0] && k[k.length - 1] !== key[n - 1])) continue;
+    if (d > (far ? 1 : max)) continue;
     if (d > sure && k[0] !== key[0]) continue;                    // a guess has to start with the same letter
     if (!(hits.get(it) <= d)) hits.set(it, d);
   }
@@ -1612,99 +1651,121 @@ function ocrNear(key, idx) {
   idx.memo.set(key, out);
   return out;
 }
-/* words -> labels: words on one line that sit close together, plus the line right under them (a name wrapped
-   onto two lines under an icon). Words far apart on a line belong to different columns. */
-function ocrLabels(words) {
+/* words -> lines. Words side by side at about the same height and size, close together, make one line. Boxes
+   from the reader are often too tall (a bit of icon or outline stuck to a word), so sizes are compared with the
+   smaller of the two and a box is never taken as taller than its letters could be. */
+function ocrLines(words) {
   const toks = [];
   for (const w of words || []) {
     const raw = String(w.text || "").replace(/^[^A-Za-z0-9×]+|[^A-Za-z0-9]+$/g, ""), b = w.bbox;
-    if (!raw || !b || !(w.confidence >= 25) || b.y1 - b.y0 < 6) continue;
-    toks.push({ raw, key: ocrKey(raw), conf: w.confidence, x0: b.x0, x1: b.x1, y0: b.y0, y1: b.y1, h: b.y1 - b.y0, cy: (b.y0 + b.y1) / 2 });
+    if (!raw || !b || !(w.confidence >= 5) || b.y1 - b.y0 < 6) continue;
+    const h = Math.min(b.y1 - b.y0, Math.max(8, 2.6 * (b.x1 - b.x0) / raw.length));
+    toks.push({ raw, key: ocrKey(raw), conf: w.confidence, weak: !(w.confidence >= 25), x0: b.x0, x1: b.x1, y0: b.y0, y1: b.y1, h,
+      cy: (b.y0 + b.y1) / 2, next: null, prev: null, gap: Infinity, used: false });
   }
-  toks.sort((a, b) => a.cy - b.cy);
-  const rows = [];
   for (const t of toks) {
-    const r = rows.length && rows[rows.length - 1];
-    if (r && Math.abs(t.cy - r.cy) < .55 * Math.max(t.h, r.h)) { r.t.push(t); r.h = Math.max(r.h, t.h) } else rows.push({ t: [t], cy: t.cy, h: t.h });
-  }
-  const segs = [];
-  for (const r of rows) {
-    r.t.sort((a, b) => a.x0 - b.x0);
-    let cur = null;
-    for (const t of r.t) {
-      if (cur && t.x0 - cur.x1 <= 1.4 * Math.max(t.h, cur.h)) { cur.t.push(t); cur.x1 = Math.max(cur.x1, t.x1); cur.y0 = Math.min(cur.y0, t.y0); cur.y1 = Math.max(cur.y1, t.y1); cur.h = Math.max(cur.h, t.h) }
-      else segs.push(cur = { t: [t], x0: t.x0, x1: t.x1, y0: t.y0, y1: t.y1, h: t.h });
-      t.seg = cur;
+    let best = null, gap = Infinity;
+    for (const u of toks) {
+      if (u === t || u.x0 <= t.x0) continue;
+      const m = Math.min(t.h, u.h), g = u.x0 - t.x1;
+      if (g < -.5 * m || g > 1.4 * m || g >= gap || Math.max(t.h, u.h) > 2.5 * m) continue;
+      if (Math.min(t.y1, u.y1) - Math.max(t.y0, u.y0) < .5 * m) continue;
+      best = u; gap = g;
     }
+    if (best && gap < best.gap) { if (best.prev) best.prev.next = null; best.prev = t; best.gap = gap; t.next = best }
   }
-  segs.sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0);
-  const labels = [];
-  for (const s of segs) {
-    let into = null, gap = Infinity;
-    for (const l of labels) {
-      const a = l.last, over = Math.min(a.x1, s.x1) - Math.max(a.x0, s.x0), g = s.y0 - a.y1;
-      if (s.y0 > a.y0 + .3 * a.h && g < .9 * Math.max(a.h, s.h) && over >= .4 * Math.min(a.x1 - a.x0, s.x1 - s.x0) &&
-          Math.max(a.h, s.h) < 1.7 * Math.min(a.h, s.h) && g < gap) { into = l; gap = g }
-    }
-    if (into) { into.t.push(...s.t); into.last = s } else labels.push({ t: [...s.t], last: s });
+  const lines = [];
+  for (const t of toks) if (!t.prev) {
+    const l = { t: [] };
+    for (let u = t; u; u = u.next) { u.line = l; u.i = l.t.length; l.t.push(u) }
+    const hs = l.t.map(u => u.h).sort((a, b) => a - b), cs = l.t.map(u => u.cy).sort((a, b) => a - b);
+    l.h = hs[hs.length >> 1]; l.cy = cs[cs.length >> 1]; l.x0 = l.t[0].x0; l.x1 = Math.max(...l.t.map(u => u.x1));
+    lines.push(l);
   }
-  return labels.map(l => l.t);
+  lines.sort((a, b) => a.cy - b.cy || a.x0 - b.x0);
+  /* the lines right under each line (a name wrapped onto two or three lines under an icon) */
+  for (const a of lines) a.under = lines.filter(b => {
+    const m = Math.min(a.h, b.h), dy = b.cy - a.cy;
+    return b !== a && dy > .75 * m && dy < 2.8 * m && Math.max(a.h, b.h) < 2.2 * m && b.x0 < a.x1 && b.x1 > a.x0;
+  });
+  return lines;
 }
 function ocrMatch(words, idx) {
-  const found = new Map(), seen = [], maybe = [];
-  for (const t of ocrLabels(words)) {
-    seen.push(t.map(x => x.raw).join(" "));
-    const used = new Array(t.length).fill(false);
-    const take = (s, L, it) => {
-      for (let i = s; i < s + L; i++) used[i] = true;
-      let qty = 1, m;                                                         // "x2" after the name, or "2x" / "x2" before it
-      const after = t[s + L], before = t[s - 1];
-      if (after && !used[s + L] && (m = after.raw.match(/^[x×](\d{1,3})$/i))) { qty = +m[1]; used[s + L] = true }
-      else if (before && !used[s - 1] && (m = before.raw.match(/^(?:(\d{1,3})[x×]|[x×](\d{1,3}))$/i))) { qty = +(m[1] || m[2]); used[s - 1] = true }
-      found.set(it.name, (found.get(it.name) || 0) + Math.max(1, qty));
-    };
-    const keyOf = (s, L) => { let key = ""; for (let i = s; i < s + L; i++) { if (used[i]) return ""; key += t[i].key } return key };
-    for (let L = Math.min(7, t.length); L >= 1; L--)                          // names spelled as on the list
-      for (let s = 0; s + L <= t.length; s++) {
-        const key = keyOf(s, L);
-        if (key.length < 3 || (L === 1 && key.length < 6)) continue;
-        const it = idx.exact.get(key);
-        if (it) take(s, L, it);
+  const found = new Map(), maybe = [], lines = ocrLines(words), seen = lines.map(l => l.t.map(x => x.raw).join(" "));
+  const free = c => c.every(x => !x.used), keyOf = c => c.map(x => x.key).join("");
+  const take = (c, it) => {
+    for (const x of c) x.used = true;
+    let qty = 1, m;                                                           // "x2" after the name, or "2x" / "x2" before it
+    const after = c[c.length - 1].next, before = c[0].prev;
+    if (after && !after.used && (m = after.raw.match(/^[x×](\d{1,3})$/i))) { qty = +m[1]; after.used = true }
+    else if (before && !before.used && (m = before.raw.match(/^(?:(\d{1,3})[x×]|[x×](\d{1,3}))$/i))) { qty = +(m[1] || m[2]); before.used = true }
+    found.set(it.name, (found.get(it.name) || 0) + Math.max(1, qty));
+  };
+  /* every way a name can be written here: words next to each other on a line, or a few words with the words right
+     under them (lined up at the middle or at the left edge), up to three lines. max = most words per line. */
+  const groups = (max, each) => {
+    const runs = (l, n) => { const out = []; for (let s = 0; s < l.t.length; s++) for (let L = 1; L <= n && s + L <= l.t.length; L++) out.push(l.t.slice(s, s + L)); return out };
+    const lined = (a, b) => { const m = Math.min(a[0].line.h, b[0].line.h), ax = a[0].x0, bx = b[0].x0, aw = a[a.length - 1].x1 - ax, bw = b[b.length - 1].x1 - bx;
+      return Math.abs(ax + aw / 2 - bx - bw / 2) <= Math.max(.9 * m, .12 * Math.max(aw, bw)) || Math.abs(ax - bx) <= .7 * m };
+    for (const l of lines) for (const a of runs(l, 7)) each(a, 1);
+    for (const l of lines) {
+      for (const a of runs(l, max)) for (const l2 of l.under) for (const b of runs(l2, max)) {
+        if (!lined(a, b)) continue;
+        each(a.concat(b), 2);
+        if (a.length + b.length < 6) for (const l3 of l2.under) for (const c of runs(l3, 2)) if (lined(b, c)) each(a.concat(b, c), 3);
       }
-    /* short one-word names ("Star", "Log", "Huge"): only when the word stands on its own or between other
-       items, amounts and prices. Inside a sentence it is just a word. */
-    const shortName = i => !used[i] && t[i].key.length >= 3 && t[i].key.length < 6 && t[i].conf >= 70 && idx.exact.has(t[i].key);
-    const quiet = (i, s) => i < 0 || i >= t.length || t[i].seg !== t[s].seg || used[i] || shortName(i) || ocrQty.test(t[i].raw) || ocrNum.test(t[i].raw);
-    const ok = t.map((_, s) => shortName(s) && quiet(s - 1, s) && quiet(s + 1, s));
-    ok.forEach((yes, s) => { if (yes && !used[s]) take(s, 1, idx.exact.get(t[s].key)) });
-    /* wrong spellings: every group of words still free, the closest fit first. A single word under 7 letters
-       only when it stands alone, as above. */
-    /* is the wrong spelling spread believably over the words? Word for word, a word under 5 letters has to be right
-       ("Boat Glider" is not Bat Glider). Words run together or split differently: at most one wrong letter. */
-    const wordsFit = (s, L, it, d) => {
-      const raw = it.name.toLowerCase().replace(/[’']/g, "").split(/[^a-z0-9]+/).filter(Boolean), w = raw.map(ocrKey);
-      if (w.length !== L) return d <= 1 && w.join("").length >= 9;
-      return w.every((k, i) => { const a = t[s + i].key, m = ocrTypos(Math.max(a.length, k.length));
-        return a === k || a === String(OCR_ROMAN[raw[i]] || "") || (m && (editDist(a, k, m) <= m || editDist(ocrSound(a), ocrSound(k), 1) <= 1)) });
-    };
-    const sure = [], guess = [];
-    for (let L = Math.min(7, t.length); L >= 1; L--)
-      for (let s = 0; s + L <= t.length; s++) {
-        const key = keyOf(s, L);
-        if (key.length < 5 || /^\d/.test(key) || ocrNum.test(t[s].raw) || ocrQty.test(t[s].raw) || ocrQty.test(t[s + L - 1].raw)) continue;
-        if (L === 1 && key.length < 7 && !(t[s].conf >= 60 && quiet(s - 1, s) && quiet(s + 1, s))) continue;
-        const near = ocrNear(key, idx);
-        if (near.it && wordsFit(s, L, near.it, near.d)) sure.push({ s, L, n: key.length, d: near.d, it: near.it });
-        else if (near.it || near.maybe.length) guess.push({ s, L, n: key.length, d: near.d, maybe: near.it ? [near.it] : near.maybe });
-      }
-    const order = (a, b) => a.d / a.n - b.d / b.n || b.n - a.n;
-    for (const c of sure.sort(order)) if (keyOf(c.s, c.L)) take(c.s, c.L, c.it);
-    let asked = 0;
-    for (const c of guess.sort(order)) if (asked < 2 && keyOf(c.s, c.L)) {
-      for (let i = c.s; i < c.s + c.L; i++) used[i] = true;
-      maybe.push({ text: t.slice(c.s, c.s + c.L).map(x => x.raw).join(" "), names: c.maybe.map(it => it.name) });
-      asked++;
     }
+  };
+  /* names spelled as on the list, the longest first. A word the reader was unsure of never counts as a short name. */
+  const exact = [];
+  groups(4, (c, n) => {
+    const key = keyOf(c);
+    if (key.length < 3 || (c.length === 1 && key.length < 6) || (key.length < 6 && c.some(x => x.weak))) return;
+    const it = idx.exact.get(key) || (c.length > 1 && idx.starts.get(key));       // or the start of one name only: "Kraken of the" (Void)
+    if (it) exact.push({ c, it, n: key.length, lines: n });
+  });
+  for (const e of exact.sort((a, b) => b.n - a.n || a.lines - b.lines)) if (free(e.c)) take(e.c, e.it);
+  /* short one-word names ("Star", "Log", "Huge"): only when the word stands on its own or between other
+     items, amounts and prices. Inside a sentence it is just a word. */
+  const shortName = x => x && !x.used && !x.weak && x.key.length >= 3 && x.key.length < 6 && x.conf >= 70 && idx.exact.has(x.key);
+  const quiet = x => !x || x.used || shortName(x) || ocrQty.test(x.raw) || ocrNum.test(x.raw);
+  /* is the wrong spelling spread believably over the words? Word for word, a word under 5 letters has to be right
+     ("Boat Glider" is not Bat Glider). Words run together: at most one wrong letter. */
+  const wordsFit = (c, it, d) => {
+    const raw = it.name.toLowerCase().replace(/[’']/g, "").split(/[^a-z0-9]+/).filter(Boolean), w = raw.map(ocrKey);
+    const same = (x, i) => { const a = x.key, k = w[i], m = ocrTypos(Math.max(a.length, k.length));
+      return a === k || a === String(OCR_ROMAN[raw[i]] || "") || (m && (editDist(a, k, m) <= m || editDist(ocrSound(a), ocrSound(k), 1) <= 1)) };
+    if (w.length === c.length) return c.every(same);
+    if (w.length > c.length) {                 // a small word the reader skipped ("Dr." in Dr. Glimmerfin's Boat)
+      let i = 0;
+      for (const x of c) { while (i < w.length && w[i].length <= 3 && !same(x, i)) i++; if (i >= w.length || !same(x, i)) return false; i++ }
+      for (; i < w.length; i++) if (w[i].length > 3) return false;
+      return true;
+    }
+    return d <= 1 && w.join("").length >= 9;
+  };
+  /* wrong spellings: every group of words still free, the closest fit first. A single word under 7 letters
+     only when it stands alone, as above. */
+  const sure = [], guess = []; let tried = 0;
+  groups(3, (c, n) => {
+    if (!free(c)) return;
+    const key = keyOf(c), a = c[0], z = c[c.length - 1];
+    if (key.length < 9 && c.some(x => x.weak)) return;
+    if (n > 1 && !c.some(x => idx.words.has(x.key))) return;                    // over two lines: one word has to be right
+    if (key.length < (n > 1 ? 8 : 5) || /^\d/.test(key) || ocrNum.test(a.raw) || ocrQty.test(a.raw) || ocrQty.test(z.raw)) return;
+    if (c.length === 1 && key.length < 7 && !(a.conf >= 60 && quiet(a.prev) && quiet(a.next))) return;
+    if (!idx.memo.has(key) && ++tried > 6000) return;                           // a page full of text: stop looking for typos
+    const near = ocrNear(key, idx);
+    if (near.it && wordsFit(c, near.it, near.d)) sure.push({ c, n: key.length, d: near.d, it: near.it });
+    else if (n === 1 && (near.it || near.maybe.length)) guess.push({ c, n: key.length, d: near.d, maybe: near.it ? [near.it] : near.maybe });
+  });
+  const order = (a, b) => a.d / a.n - b.d / b.n || b.n - a.n;
+  for (const c of sure.sort(order)) if (free(c.c)) take(c.c, c.it);
+  for (const l of lines) for (const x of l.t) if (shortName(x) && quiet(x.prev) && quiet(x.next)) x.pick = true;
+  for (const l of lines) for (const x of l.t) if (x.pick && !x.used) take([x], idx.exact.get(x.key));
+  for (const c of guess.sort(order)) if (maybe.length < 8 && free(c.c)) {
+    for (const x of c.c) x.used = true;
+    maybe.push({ text: c.c.map(x => x.raw).join(" "), names: c.maybe.map(it => it.name) });
   }
   return { found, seen, maybe };
 }
