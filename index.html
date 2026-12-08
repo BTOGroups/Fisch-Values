@@ -374,6 +374,12 @@ dialog::backdrop { background: rgba(5, 12, 16, .55) }
 .sc-rm:hover { color: var(--loss); background: var(--sunk) }
 .sc-out { display: grid; gap: 8px }
 .sc-out:empty { display: none }
+.sc-ask { display: grid; gap: 6px }
+.sc-q { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; border: 1px dashed var(--line); border-radius: 12px }
+.sc-q .sc-read { font-size: 13px; color: var(--muted); margin-right: 2px; overflow-wrap: anywhere }
+.sc-q .ghost { height: auto; min-height: 32px; padding: 4px 10px; font-size: 13px }
+.sc-q .ghost small { color: var(--muted); font-weight: 500; margin-left: 4px }
+.sc-q .sc-rm { margin-left: auto }
 .sc-seen { font-size: 12px; color: var(--muted) }
 .sc-seen summary { cursor: pointer; font-weight: 600 }
 .sc-seen pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0; font: 12px/1.45 ui-monospace, Consolas, monospace; max-height: 140px; overflow: auto;
@@ -1554,10 +1560,20 @@ function scanLook(base, kind) {
 
 /* matching what was read against the list. Letters that the reader mixes up count as the same (l I 1 | !, O 0, rn m, vv w). */
 const ocrKey = s => String(s).toLowerCase().replace(/rn/g, "m").replace(/vv/g, "w").replace(/[|!1i]/g, "l").replace(/0/g, "o").replace(/[^a-z0-9]/g, "");
+/* the same key as it sounds, for names typed from memory: ph/f, c/k/q, z/s, y/i, double letters */
+const ocrSound = k => k.replace(/ph/g, "f").replace(/ck|q/g, "k").replace(/c(?![eh])/g, "k").replace(/[yj]/g, "l").replace(/z/g, "s").replace(/(.)\1+/g, "$1");
 const ocrQty = /^(?:\d{1,3}[x×]|[x×]\d{1,3})$/i, ocrNum = /^[\d.,]+[kmb]?\$?$/i;
+const OCR_ROMAN = { ii: 2, iii: 3, iv: 4, v: 5, vi: 6, vii: 7, viii: 8, ix: 9 };
 function ocrNames() {
   const exact = new Map(), list = [];
-  for (const it of items) { const k = ocrKey(it.name); if (k.length >= 3 && !exact.has(k)) { exact.set(k, it); list.push([k, it]) } }
+  const add = (k, it) => { if (k.length >= 3 && !exact.has(k)) { exact.set(k, it); list.push([k, ocrSound(k), it]) } };
+  for (const it of items) add(ocrKey(it.name), it);
+  for (const it of items) {      // other ways the same name gets written: "Curse 4" for Curse IV, "Reaper" for The Reaper
+    const w = it.name.toLowerCase().replace(/[’']/g, "").split(/[^a-z0-9]+/).filter(Boolean);
+    const num = w.map(x => OCR_ROMAN[x] ? String(OCR_ROMAN[x]) : x);
+    if (num.join("") !== w.join("")) add(ocrKey(num.join("")), it);
+    if (w[0] === "the" && w.slice(1).join("").length >= 6) add(ocrKey(w.slice(1).join("")), it);
+  }
   return { exact, list, memo: new Map() };
 }
 function editDist(a, b, max) {      // typos between two strings (a swap of neighbours counts once), max + 1 when over max
@@ -1575,17 +1591,24 @@ function editDist(a, b, max) {      // typos between two strings (a swap of neig
   }
   return p[m];
 }
-/* a misread name: 1 wrong letter from 7 letters, 2 from 12; only when exactly one item is that close */
-function ocrClose(key, idx) {
+/* a misread or misspelled name. Wrong letters allowed: 1 from 5 letters, 2 from 9, 3 from 13, 4 from 18, counted on
+   the spelling or on how it sounds, whichever is closer. Counted on its own (it) only when one item is clearly the
+   closest; one letter further off, or two items equally close, become guesses for the person to pick from (maybe). */
+const ocrTypos = n => n >= 18 ? 4 : n >= 13 ? 3 : n >= 9 ? 2 : n >= 5 ? 1 : 0;
+function ocrNear(key, idx) {
   if (idx.memo.has(key)) return idx.memo.get(key);
-  const max = key.length >= 12 ? 2 : key.length >= 7 ? 1 : 0;
-  let hit = null, best = max + 1, tie = false;
-  if (max) for (const [k, it] of idx.list) {
-    if (Math.abs(k.length - key.length) > max || (k[0] !== key[0] && k[k.length - 1] !== key[key.length - 1])) continue;
-    const d = editDist(key, k, max);
-    if (d < best) { best = d; hit = it; tie = false } else if (d === best && d <= max && it !== hit) tie = true;
+  const n = key.length, sure = ocrTypos(n), max = n >= 9 ? sure + 1 : sure, snd = ocrSound(key), hits = new Map();
+  if (max) for (const [k, ks, it] of idx.list) {
+    if (k.length < 5 || Math.abs(k.length - n) > max + 1) continue;
+    let d = editDist(key, k, max);
+    if (d > 1 && editDist(snd, ks, 1) <= 1) d = 1;                // sounds the same, give or take a letter
+    if (d > max || (d > 1 && k[0] !== key[0] && k[k.length - 1] !== key[n - 1])) continue;
+    if (d > sure && k[0] !== key[0]) continue;                    // a guess has to start with the same letter
+    if (!(hits.get(it) <= d)) hits.set(it, d);
   }
-  const out = hit && !tie && best <= max ? hit : null;
+  const all = [...hits].sort((a, b) => a[1] - b[1] || (b[0].value || 0) - (a[0].value || 0));
+  const d = all.length ? all[0][1] : Infinity, clear = all.length === 1 || (all.length > 1 && all[1][1] > d);
+  const out = d <= sure && clear ? { it: all[0][0], d, maybe: [] } : { it: null, d, maybe: all.slice(0, 3).map(x => x[0]) };
   idx.memo.set(key, out);
   return out;
 }
@@ -1628,7 +1651,7 @@ function ocrLabels(words) {
   return labels.map(l => l.t);
 }
 function ocrMatch(words, idx) {
-  const found = new Map(), seen = [];
+  const found = new Map(), seen = [], maybe = [];
   for (const t of ocrLabels(words)) {
     seen.push(t.map(x => x.raw).join(" "));
     const used = new Array(t.length).fill(false);
@@ -1640,28 +1663,55 @@ function ocrMatch(words, idx) {
       else if (before && !used[s - 1] && (m = before.raw.match(/^(?:(\d{1,3})[x×]|[x×](\d{1,3}))$/i))) { qty = +(m[1] || m[2]); used[s - 1] = true }
       found.set(it.name, (found.get(it.name) || 0) + Math.max(1, qty));
     };
-    for (const close of [false, true])
-      for (let L = Math.min(7, t.length); L >= 1; L--)
-        for (let s = 0; s + L <= t.length; s++) {
-          let key = "", free = true;
-          for (let i = s; i < s + L; i++) { if (used[i]) { free = false; break } key += t[i].key }
-          if (!free || key.length < 3 || (L === 1 && key.length < 6)) continue;
-          const it = close ? ocrClose(key, idx) : idx.exact.get(key);
-          if (it) take(s, L, it);
-        }
-    /* last, short one-word names ("Star", "Log", "Huge"): only when the word stands on its own or between other
+    const keyOf = (s, L) => { let key = ""; for (let i = s; i < s + L; i++) { if (used[i]) return ""; key += t[i].key } return key };
+    for (let L = Math.min(7, t.length); L >= 1; L--)                          // names spelled as on the list
+      for (let s = 0; s + L <= t.length; s++) {
+        const key = keyOf(s, L);
+        if (key.length < 3 || (L === 1 && key.length < 6)) continue;
+        const it = idx.exact.get(key);
+        if (it) take(s, L, it);
+      }
+    /* short one-word names ("Star", "Log", "Huge"): only when the word stands on its own or between other
        items, amounts and prices. Inside a sentence it is just a word. */
     const shortName = i => !used[i] && t[i].key.length >= 3 && t[i].key.length < 6 && t[i].conf >= 70 && idx.exact.has(t[i].key);
     const quiet = (i, s) => i < 0 || i >= t.length || t[i].seg !== t[s].seg || used[i] || shortName(i) || ocrQty.test(t[i].raw) || ocrNum.test(t[i].raw);
     const ok = t.map((_, s) => shortName(s) && quiet(s - 1, s) && quiet(s + 1, s));
     ok.forEach((yes, s) => { if (yes && !used[s]) take(s, 1, idx.exact.get(t[s].key)) });
+    /* wrong spellings: every group of words still free, the closest fit first. A single word under 7 letters
+       only when it stands alone, as above. */
+    /* is the wrong spelling spread believably over the words? Word for word, a word under 5 letters has to be right
+       ("Boat Glider" is not Bat Glider). Words run together or split differently: at most one wrong letter. */
+    const wordsFit = (s, L, it, d) => {
+      const raw = it.name.toLowerCase().replace(/[’']/g, "").split(/[^a-z0-9]+/).filter(Boolean), w = raw.map(ocrKey);
+      if (w.length !== L) return d <= 1 && w.join("").length >= 9;
+      return w.every((k, i) => { const a = t[s + i].key, m = ocrTypos(Math.max(a.length, k.length));
+        return a === k || a === String(OCR_ROMAN[raw[i]] || "") || (m && (editDist(a, k, m) <= m || editDist(ocrSound(a), ocrSound(k), 1) <= 1)) });
+    };
+    const sure = [], guess = [];
+    for (let L = Math.min(7, t.length); L >= 1; L--)
+      for (let s = 0; s + L <= t.length; s++) {
+        const key = keyOf(s, L);
+        if (key.length < 5 || /^\d/.test(key) || ocrNum.test(t[s].raw) || ocrQty.test(t[s].raw) || ocrQty.test(t[s + L - 1].raw)) continue;
+        if (L === 1 && key.length < 7 && !(t[s].conf >= 60 && quiet(s - 1, s) && quiet(s + 1, s))) continue;
+        const near = ocrNear(key, idx);
+        if (near.it && wordsFit(s, L, near.it, near.d)) sure.push({ s, L, n: key.length, d: near.d, it: near.it });
+        else if (near.it || near.maybe.length) guess.push({ s, L, n: key.length, d: near.d, maybe: near.it ? [near.it] : near.maybe });
+      }
+    const order = (a, b) => a.d / a.n - b.d / b.n || b.n - a.n;
+    for (const c of sure.sort(order)) if (keyOf(c.s, c.L)) take(c.s, c.L, c.it);
+    let asked = 0;
+    for (const c of guess.sort(order)) if (asked < 2 && keyOf(c.s, c.L)) {
+      for (let i = c.s; i < c.s + c.L; i++) used[i] = true;
+      maybe.push({ text: t.slice(c.s, c.s + c.L).map(x => x.raw).join(" "), names: c.maybe.map(it => it.name) });
+      asked++;
+    }
   }
-  return { found, seen };
+  return { found, seen, maybe };
 }
 
 /* the dialog */
 const scanDlg = $("scan"), scOut = $("scOut");
-let scanSeq = 0, scanRows = [], scanSeen = [], scanTouched = new Set(), scanBusy = false, scanNote = "";
+let scanSeq = 0, scanRows = [], scanSeen = [], scanMaybe = [], scanTouched = new Set(), scanBusy = false, scanNote = "";
 function scanStatus(msg, pct) {
   $("scStatus").hidden = msg == null;
   if (msg != null) { $("scMsg").textContent = msg; $("scBar").style.width = Math.round(pct * 100) + "%" }
@@ -1671,8 +1721,14 @@ function scanRender() {
   const n = rows.reduce((s, r) => s + r.qty, 0), tot = rows.reduce((s, r) => s + valOf(byName.get(r.name)) * r.qty, 0);
   const un = rows.reduce((s, r) => s + (valOf(byName.get(r.name)) ? 0 : r.qty), 0);
   const seenHtml = scanSeen.length ? `<details class="sc-seen"><summary>What the reader saw</summary><pre>${esc(scanSeen.join("\n"))}</pre></details>` : "";
+  /* names the reader isn't sure about: the person picks the right item, or says it isn't one */
+  const ask = scanMaybe.map((m, i) => ({ m, i })).filter(x => !rows.some(r => r.name === x.m.names[0])).slice(0, 6);
+  const askHtml = ask.length ? `<div class="sc-ask"><div class="s-head"><span>Not sure about ${ask.length === 1 ? "this one" : "these"}</span></div>
+      ${ask.map(({ m, i }) => `<div class="sc-q"><span class="sc-read">“${esc(m.text)}”</span>
+        ${m.names.filter(n => byName.has(n)).map(n => { const v = valOf(byName.get(n)); return `<button type="button" class="ghost" data-scpick="${i}" data-name="${esc(n)}">${esc(n)}${v ? ` <small class="num">${money(v)}</small>` : ""}</button>` }).join("")}
+        <button class="sc-rm" type="button" data-scskip="${i}" aria-label="Not an item" title="Not an item">×</button></div>`).join("")}</div>` : "";
   $("scActs").hidden = !rows.length;
-  if (!rows.length) { scOut.innerHTML = scanNote ? `<div class="hint">${scanNote}</div>${seenHtml}` : ""; return; }
+  if (!rows.length) { scOut.innerHTML = (scanNote ? `<div class="hint">${scanNote}</div>` : "") + askHtml + seenHtml; return; }
   scOut.innerHTML = `<div class="s-head"><span>Found ${n} item${n === 1 ? "" : "s"} · ${MODES[mode].label}</span>
       <span class="s-total num">${money(tot)}${un ? `<small>+${un} unpriced</small>` : ""}</span></div>
     <div class="lines">${rows.map(r => {
@@ -1686,7 +1742,7 @@ function scanRender() {
           <button type="button" data-scq="1" data-name="${esc(r.name)}" aria-label="One more ${esc(r.name)}">+</button>
         </div>
         <button class="sc-rm" type="button" data-scrm data-name="${esc(r.name)}" aria-label="Remove ${esc(r.name)}" title="Not in the picture? Remove it">×</button></div>`;
-    }).join("")}</div>${scanNote ? `<div class="note">${scanNote}</div>` : ""}${seenHtml}`;
+    }).join("")}</div>${askHtml}${scanNote ? `<div class="note">${scanNote}</div>` : ""}${seenHtml}`;
 }
 function scanSetQty(name, qty) {
   scanTouched.add(name);
@@ -1698,7 +1754,7 @@ function scanSetQty(name, qty) {
 async function scanRun(src) {
   const my = ++scanSeq;
   if (!scanDlg.open) scanDlg.showModal();
-  scanRows = []; scanSeen = []; scanTouched = new Set(); scanNote = ""; scanBusy = true; scanRender();
+  scanRows = []; scanSeen = []; scanMaybe = []; scanTouched = new Set(); scanNote = ""; scanBusy = true; scanRender();
   const live = () => my === scanSeq;
   try {
     scanStatus("Opening the picture…", .03);
@@ -1722,17 +1778,20 @@ async function scanRun(src) {
       scanStatus(step ? "Looking once more for darker text…" : "Reading the picture…", .3 + step * .35);
       const r = await within(w.recognize(scanLook(base, OCR_LOOKS[step]), {}, { blocks: true }), 120000, "reading took too long");
       if (!live()) return;
-      const { found, seen } = ocrMatch(r.data.words, idx);
+      const { found, seen, maybe } = ocrMatch(r.data.words, idx);
       for (const [name, qty] of found) {
         if (scanTouched.has(name)) continue;
         const row = scanRows.find(x => x.name === name);
         if (row) row.qty = Math.max(row.qty, qty); else scanRows.push({ name, qty });
       }
+      for (const m of maybe) if (!scanMaybe.some(x => ocrKey(x.text) === ocrKey(m.text) || x.names[0] === m.names[0])) scanMaybe.push(m);
       for (const line of seen) if (line.length > 1 && !scanSeen.includes(line)) scanSeen.push(line);
       scanSeen = scanSeen.slice(0, 80);
       scanRender();
     }
-    if (!scanRows.length && !scanTouched.size) scanNote = scanSeen.length
+    if (!scanRows.length && !scanTouched.size) scanNote = scanMaybe.length
+      ? "Couldn't match any name for sure. Pick the right items below."
+      : scanSeen.length
       ? "No item names from the list found in this picture. Check the spelling is readable, or try a sharper or closer screenshot."
       : "No text found in this picture. The reader needs the item names written out: it can't recognise icons on their own.";
     else scanNote = "Check the list: remove anything that isn't in the picture and fix the amounts.";
@@ -1780,6 +1839,17 @@ scanDlg.addEventListener("click", e => {
   const s = e.target.closest("[data-scq]");
   if (s) { const r = scanRows.find(x => x.name === s.dataset.name); return r && scanSetQty(r.name, r.qty + +s.dataset.scq) }
   const rm = e.target.closest("[data-scrm]"); if (rm) return scanSetQty(rm.dataset.name, 0);
+  const pick = e.target.closest("[data-scpick]"), skip = e.target.closest("[data-scskip]");
+  if (pick || skip) {
+    scanMaybe.splice(+(pick || skip).dataset[pick ? "scpick" : "scskip"], 1);
+    if (pick && byName.has(pick.dataset.name)) {
+      const name = pick.dataset.name, r = scanRows.find(x => x.name === name);
+      scanTouched.add(name);
+      if (r) r.qty++; else scanRows.push({ name, qty: 1 });
+      scanNote = "Check the list: remove anything that isn't in the picture and fix the amounts.";
+    }
+    return scanRender();
+  }
   const add = e.target.closest("[data-scadd]");
   if (add) {
     const rows = scanRows.filter(r => byName.has(r.name)); if (!rows.length) return;
