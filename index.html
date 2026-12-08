@@ -16,7 +16,7 @@
 <style>:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style>
 <script src="data.js"></script>
 </head><body>
-<meta name="claude:search" content="A value list for Roblox Fisch trading items: boats, rod skins, bobbers, gliders, booths, lanterns, halos, companions, rod sets and relics. Browse as cards or a sortable table, switch between true value, Trade Hub market price and Proto, see demand labels, new and unstable badges and the latest value updates, and check a trade in the calculator. A light or dark page with a teal accent, similar to other Fisch value lists and trade calculators.">
+<meta name="claude:search" content="A value list for Roblox Fisch trading items: boats, rod skins, bobbers, gliders, booths, lanterns, halos, companions, rod sets and relics. Browse as cards or a sortable table, switch between true value, Trade Hub market price and Proto, see demand labels, new and unstable badges and the latest value updates, check a trade in the calculator, and read the item names in a screenshot to total their values. A light or dark page with a teal accent, similar to other Fisch value lists and trade calculators.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap">
@@ -352,6 +352,39 @@ dialog::backdrop { background: rgba(5, 12, 16, .55) }
 .d-acts { display: flex; gap: 8px; padding: 16px; justify-content: flex-end; flex-wrap: wrap }
 .d-acts .ghost.in { color: var(--accent); background: var(--accent-soft); border-color: transparent }
 
+/* ---------- screenshot reader ---------- */
+.sbtn { order: 5 }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+.sc-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 14px 16px 10px }
+.sc-head h3 { font: 700 19px var(--display); margin: 0 }
+.sc-body { display: grid; gap: 12px; padding: 0 16px 14px }
+.sc-drop { position: relative; display: grid; justify-items: center; gap: 3px; padding: 18px 12px; border: 1.5px dashed var(--line-2); border-radius: 14px;
+  background: var(--sunk); text-align: center; cursor: pointer; color: var(--muted); font-size: 12.5px }
+.sc-drop b { color: var(--fg); font-size: 14px }
+.sc-drop:hover, .sc-drop.over, .sc-drop:focus-within { border-color: var(--accent); background: var(--accent-soft) }
+.sc-drop.has { grid-template-columns: 96px minmax(0, 1fr); justify-items: start; text-align: left; padding: 10px; align-items: center; column-gap: 12px }
+.sc-drop img { display: none; width: 96px; height: 64px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); grid-row: span 2 }
+.sc-drop.has img { display: block }
+.sc-drop.has svg { display: none }
+.sc-status { display: grid; gap: 6px; font-size: 12.5px; color: var(--muted) }
+.sc-prog { height: 6px; border-radius: 999px; background: var(--sunk); overflow: hidden }
+.sc-prog span { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 999px; transition: width .2s }
+.sc-line { grid-template-columns: 36px minmax(0, 1fr) auto auto }
+.sc-rm { border: 0; background: none; color: var(--muted); width: 28px; height: 30px; font-size: 18px; line-height: 1; border-radius: 8px }
+.sc-rm:hover { color: var(--loss); background: var(--sunk) }
+.sc-out { display: grid; gap: 8px }
+.sc-out:empty { display: none }
+.sc-seen { font-size: 12px; color: var(--muted) }
+.sc-seen summary { cursor: pointer; font-weight: 600 }
+.sc-seen pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0; font: 12px/1.45 ui-monospace, Consolas, monospace; max-height: 140px; overflow: auto;
+  background: var(--sunk); border: 1px solid var(--line); border-radius: 8px; padding: 8px }
+.sc-acts { justify-content: flex-start; padding-top: 0 }
+.sc-acts [data-close] { margin-left: auto }
+.linkbtn { border: 0; background: none; padding: 0; color: var(--accent); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer }
+@media (max-width: 1180px) { .sbtn span { display: none } .sbtn { padding: 0 11px } }
+@media (max-width: 880px) { .sbtn { order: 0 } }
+@media (prefers-reduced-motion: reduce) { .sc-prog span { transition: none } }
+
 footer { color: var(--muted); font-size: 12px; max-width: 80ch; line-height: 1.55 }
 
 /* ---------- phones ---------- */
@@ -427,6 +460,10 @@ footer { color: var(--muted); font-size: 12px; max-width: 80ch; line-height: 1.5
       <button class="toggle fbtn" id="filtersBtn" type="button" aria-expanded="false" aria-controls="filters">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg>
         Filters <span class="fc num" id="filtersCount" hidden></span>
+      </button>
+      <button class="toggle sbtn" id="scanBtn" type="button" title="Read the item names in a screenshot and see their values" aria-label="Scan a picture">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="8.5" cy="10" r="1.6"/><path d="m21 15-4.5-4.5L8 19"/></svg>
+        <span>Scan picture</span>
       </button>
       <div class="seg source" id="source" role="group" aria-label="Price source">
         <button type="button" data-mode="value" title="The main value list number">True value</button>
@@ -517,6 +554,10 @@ footer { color: var(--muted); font-size: 12px; max-width: 80ch; line-height: 1.5
           </form>
           <datalist id="names"></datalist>
         </section>
+        <section>
+          <div class="s-head"><span>Add from a picture</span></div>
+          <button class="ghost" id="scanBtn2" type="button">Read a screenshot</button>
+        </section>
       </div>
       <div class="c-foot">
         <div class="meter" aria-hidden="true"><span id="mGive" style="background: var(--loss)"></span><span id="mGet" style="background: var(--win)"></span></div>
@@ -553,6 +594,27 @@ footer { color: var(--muted); font-size: 12px; max-width: 80ch; line-height: 1.5
 </div>
 
 <dialog id="detail" aria-label="Item details"></dialog>
+<dialog id="scan" aria-label="Read a screenshot">
+  <div class="sc-head"><h3>Read a screenshot</h3><button class="ghost" type="button" data-close>Close</button></div>
+  <div class="sc-body">
+    <label class="sc-drop" id="scDrop">
+      <input class="vh" type="file" id="scFile" accept="image/*">
+      <img id="scThumb" alt="">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="8.5" cy="10" r="1.6"/><path d="m21 15-4.5-4.5L8 19"/></svg>
+      <b id="scPick">Choose a picture</b>
+      <span>or drop it here, or paste it with Ctrl+V</span>
+    </label>
+    <div class="sc-status" id="scStatus" hidden><div class="sc-prog"><span id="scBar"></span></div><span id="scMsg" role="status"></span></div>
+    <div class="sc-out" id="scOut"></div>
+    <p class="note" style="margin:0">Reads the item names written in the picture and shows their values. It runs in your browser, so the picture isn't uploaded anywhere.
+      It needs the names as text: it can't recognise icons on their own. <button class="linkbtn" id="scDemo" type="button">Try an example</button></p>
+  </div>
+  <div class="d-acts sc-acts" id="scActs" hidden>
+    <button class="ghost" type="button" data-scadd="give">Add all to You give</button>
+    <button class="ghost" type="button" data-scadd="get">Add all to You get</button>
+    <button class="btn" type="button" data-close>Done</button>
+  </div>
+</dialog>
 <div class="toast" id="toast" hidden></div>
 
 <script>
@@ -1424,6 +1486,304 @@ $("quickName").addEventListener("input", e => e.target.setCustomValidity(""));
 
 $("openSheet").onclick = () => calc.classList.add("opened");
 $("closeSheet").onclick = () => calc.classList.remove("opened");
+
+/* ---------- screenshot reader ----------
+   Reads the item names written in a picture, in the visitor's own browser: Tesseract.js, fetched from jsDelivr the
+   first time it is used. The picture itself never leaves the device. Names only: it can't recognise icons.
+   Each picture is looked at twice: "bright" keeps only the light pixels (game text is usually white or brightly
+   coloured on a darker panel), "plain" is the picture as it is (dark text on a light page). */
+const OCR_SRC = "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";
+const OCR_LOOKS = ["bright", "plain"];
+let ocrReady = null, ocrLog = null, ocrIdle;
+function ocrWorker() {
+  clearTimeout(ocrIdle);
+  if (!ocrReady) {
+    ocrReady = (async () => {
+      if (!window.Tesseract) await new Promise((ok, bad) => {
+        const s = document.createElement("script"); s.src = OCR_SRC;
+        s.onload = ok; s.onerror = () => { s.remove(); bad(new Error("the reader's script didn't load")) };
+        document.head.appendChild(s);
+      });
+      const w = await window.Tesseract.createWorker("eng", 1, { logger: m => ocrLog && ocrLog(m) });
+      await w.setParameters({ tessedit_pageseg_mode: "11" });      // sparse text: names scattered over a picture
+      return w;
+    })();
+    ocrReady.catch(() => { ocrReady = null });
+  }
+  return ocrReady;
+}
+function ocrRest() {      // free the reader's memory once it has sat unused for 3 minutes
+  clearTimeout(ocrIdle);
+  ocrIdle = setTimeout(() => { const p = ocrReady; ocrReady = null; if (p) p.then(w => w.terminate()).catch(() => {}) }, 180000);
+}
+const within = (p, ms, what) => Promise.race([p, new Promise((_, bad) => setTimeout(() => bad(new Error(what)), ms))]);
+
+/* the picture on a white canvas, sized so its longer side is about 3200 px (small text reads far better enlarged) */
+async function scanBase(src) {
+  const pic = src instanceof HTMLCanvasElement ? src : await createImageBitmap(src);
+  const long = Math.max(pic.width, pic.height); if (!long) throw new Error("empty picture");
+  const k = Math.min(3, 3200 / long), c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(pic.width * k)); c.height = Math.max(1, Math.round(pic.height * k));
+  const x = c.getContext("2d", { willReadFrequently: true });
+  x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height);
+  x.imageSmoothingQuality = "high"; x.drawImage(pic, 0, 0, c.width, c.height);
+  return c;
+}
+function scanLook(base, kind) {
+  const c = document.createElement("canvas"); c.width = base.width; c.height = base.height;
+  const im = base.getContext("2d").getImageData(0, 0, base.width, base.height), p = im.data;
+  for (let i = 0; i < p.length; i += 4) {
+    const v = kind === "bright" ? (Math.max(p[i], p[i + 1], p[i + 2]) >= 215 ? 0 : 255)
+      : Math.round(p[i] * .299 + p[i + 1] * .587 + p[i + 2] * .114);
+    p[i] = p[i + 1] = p[i + 2] = v; p[i + 3] = 255;
+  }
+  c.getContext("2d").putImageData(im, 0, 0);
+  return c;
+}
+
+/* matching what was read against the list. Letters that the reader mixes up count as the same (l I 1 | !, O 0, rn m, vv w). */
+const ocrKey = s => String(s).toLowerCase().replace(/rn/g, "m").replace(/vv/g, "w").replace(/[|!1i]/g, "l").replace(/0/g, "o").replace(/[^a-z0-9]/g, "");
+const ocrQty = /^(?:\d{1,3}[x×]|[x×]\d{1,3})$/i, ocrNum = /^[\d.,]+[kmb]?\$?$/i;
+function ocrNames() {
+  const exact = new Map(), list = [];
+  for (const it of items) { const k = ocrKey(it.name); if (k.length >= 3 && !exact.has(k)) { exact.set(k, it); list.push([k, it]) } }
+  return { exact, list, memo: new Map() };
+}
+function editDist(a, b, max) {      // typos between two strings (a swap of neighbours counts once), max + 1 when over max
+  const n = a.length, m = b.length; if (Math.abs(n - m) > max) return max + 1;
+  let p2 = null, p = Array.from({ length: m + 1 }, (_, j) => j);
+  for (let i = 1; i <= n; i++) {
+    const c = [i]; let best = i;
+    for (let j = 1; j <= m; j++) {
+      let v = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (p2 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) v = Math.min(v, p2[j - 2] + 1);
+      c[j] = v; if (v < best) best = v;
+    }
+    if (best > max) return max + 1;
+    p2 = p; p = c;
+  }
+  return p[m];
+}
+/* a misread name: 1 wrong letter from 7 letters, 2 from 12; only when exactly one item is that close */
+function ocrClose(key, idx) {
+  if (idx.memo.has(key)) return idx.memo.get(key);
+  const max = key.length >= 12 ? 2 : key.length >= 7 ? 1 : 0;
+  let hit = null, best = max + 1, tie = false;
+  if (max) for (const [k, it] of idx.list) {
+    if (Math.abs(k.length - key.length) > max || (k[0] !== key[0] && k[k.length - 1] !== key[key.length - 1])) continue;
+    const d = editDist(key, k, max);
+    if (d < best) { best = d; hit = it; tie = false } else if (d === best && d <= max && it !== hit) tie = true;
+  }
+  const out = hit && !tie && best <= max ? hit : null;
+  idx.memo.set(key, out);
+  return out;
+}
+/* words -> labels: words on one line that sit close together, plus the line right under them (a name wrapped
+   onto two lines under an icon). Words far apart on a line belong to different columns. */
+function ocrLabels(words) {
+  const toks = [];
+  for (const w of words || []) {
+    const raw = String(w.text || "").replace(/^[^A-Za-z0-9×]+|[^A-Za-z0-9]+$/g, ""), b = w.bbox;
+    if (!raw || !b || !(w.confidence >= 25) || b.y1 - b.y0 < 6) continue;
+    toks.push({ raw, key: ocrKey(raw), conf: w.confidence, x0: b.x0, x1: b.x1, y0: b.y0, y1: b.y1, h: b.y1 - b.y0, cy: (b.y0 + b.y1) / 2 });
+  }
+  toks.sort((a, b) => a.cy - b.cy);
+  const rows = [];
+  for (const t of toks) {
+    const r = rows.length && rows[rows.length - 1];
+    if (r && Math.abs(t.cy - r.cy) < .55 * Math.max(t.h, r.h)) { r.t.push(t); r.h = Math.max(r.h, t.h) } else rows.push({ t: [t], cy: t.cy, h: t.h });
+  }
+  const segs = [];
+  for (const r of rows) {
+    r.t.sort((a, b) => a.x0 - b.x0);
+    let cur = null;
+    for (const t of r.t) {
+      if (cur && t.x0 - cur.x1 <= 1.4 * Math.max(t.h, cur.h)) { cur.t.push(t); cur.x1 = Math.max(cur.x1, t.x1); cur.y0 = Math.min(cur.y0, t.y0); cur.y1 = Math.max(cur.y1, t.y1); cur.h = Math.max(cur.h, t.h) }
+      else segs.push(cur = { t: [t], x0: t.x0, x1: t.x1, y0: t.y0, y1: t.y1, h: t.h });
+      t.seg = cur;
+    }
+  }
+  segs.sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0);
+  const labels = [];
+  for (const s of segs) {
+    let into = null, gap = Infinity;
+    for (const l of labels) {
+      const a = l.last, over = Math.min(a.x1, s.x1) - Math.max(a.x0, s.x0), g = s.y0 - a.y1;
+      if (s.y0 > a.y0 + .3 * a.h && g < .9 * Math.max(a.h, s.h) && over >= .4 * Math.min(a.x1 - a.x0, s.x1 - s.x0) &&
+          Math.max(a.h, s.h) < 1.7 * Math.min(a.h, s.h) && g < gap) { into = l; gap = g }
+    }
+    if (into) { into.t.push(...s.t); into.last = s } else labels.push({ t: [...s.t], last: s });
+  }
+  return labels.map(l => l.t);
+}
+function ocrMatch(words, idx) {
+  const found = new Map(), seen = [];
+  for (const t of ocrLabels(words)) {
+    seen.push(t.map(x => x.raw).join(" "));
+    const used = new Array(t.length).fill(false);
+    const take = (s, L, it) => {
+      for (let i = s; i < s + L; i++) used[i] = true;
+      let qty = 1, m;                                                         // "x2" after the name, or "2x" / "x2" before it
+      const after = t[s + L], before = t[s - 1];
+      if (after && !used[s + L] && (m = after.raw.match(/^[x×](\d{1,3})$/i))) { qty = +m[1]; used[s + L] = true }
+      else if (before && !used[s - 1] && (m = before.raw.match(/^(?:(\d{1,3})[x×]|[x×](\d{1,3}))$/i))) { qty = +(m[1] || m[2]); used[s - 1] = true }
+      found.set(it.name, (found.get(it.name) || 0) + Math.max(1, qty));
+    };
+    for (const close of [false, true])
+      for (let L = Math.min(7, t.length); L >= 1; L--)
+        for (let s = 0; s + L <= t.length; s++) {
+          let key = "", free = true;
+          for (let i = s; i < s + L; i++) { if (used[i]) { free = false; break } key += t[i].key }
+          if (!free || key.length < 3 || (L === 1 && key.length < 6)) continue;
+          const it = close ? ocrClose(key, idx) : idx.exact.get(key);
+          if (it) take(s, L, it);
+        }
+    /* last, short one-word names ("Star", "Log", "Huge"): only when the word stands on its own or between other
+       items, amounts and prices. Inside a sentence it is just a word. */
+    const shortName = i => !used[i] && t[i].key.length >= 3 && t[i].key.length < 6 && t[i].conf >= 70 && idx.exact.has(t[i].key);
+    const quiet = (i, s) => i < 0 || i >= t.length || t[i].seg !== t[s].seg || used[i] || shortName(i) || ocrQty.test(t[i].raw) || ocrNum.test(t[i].raw);
+    const ok = t.map((_, s) => shortName(s) && quiet(s - 1, s) && quiet(s + 1, s));
+    ok.forEach((yes, s) => { if (yes && !used[s]) take(s, 1, idx.exact.get(t[s].key)) });
+  }
+  return { found, seen };
+}
+
+/* the dialog */
+const scanDlg = $("scan"), scOut = $("scOut");
+let scanSeq = 0, scanRows = [], scanSeen = [], scanTouched = new Set(), scanBusy = false, scanNote = "";
+function scanStatus(msg, pct) {
+  $("scStatus").hidden = msg == null;
+  if (msg != null) { $("scMsg").textContent = msg; $("scBar").style.width = Math.round(pct * 100) + "%" }
+}
+function scanRender() {
+  const rows = scanRows.filter(r => byName.has(r.name)).sort((a, b) => valOf(byName.get(b.name)) - valOf(byName.get(a.name)) || a.name.localeCompare(b.name));
+  const n = rows.reduce((s, r) => s + r.qty, 0), tot = rows.reduce((s, r) => s + valOf(byName.get(r.name)) * r.qty, 0);
+  const un = rows.reduce((s, r) => s + (valOf(byName.get(r.name)) ? 0 : r.qty), 0);
+  const seenHtml = scanSeen.length ? `<details class="sc-seen"><summary>What the reader saw</summary><pre>${esc(scanSeen.join("\n"))}</pre></details>` : "";
+  $("scActs").hidden = !rows.length;
+  if (!rows.length) { scOut.innerHTML = scanNote ? `<div class="hint">${scanNote}</div>${seenHtml}` : ""; return; }
+  scOut.innerHTML = `<div class="s-head"><span>Found ${n} item${n === 1 ? "" : "s"} · ${MODES[mode].label}</span>
+      <span class="s-total num">${money(tot)}${un ? `<small>+${un} unpriced</small>` : ""}</span></div>
+    <div class="lines">${rows.map(r => {
+      const it = byName.get(r.name), v = valOf(it);
+      return `<div class="line sc-line">${icon(it)}
+        <div style="min-width:0"><div class="nm">${esc(r.name)}</div>
+          <div class="sub num">${v ? `${money(v)} each${r.qty > 1 ? ` · ${money(v * r.qty)}` : ""}` : `No ${MODES[mode].label} for this item`}</div></div>
+        <div class="qty">
+          <button type="button" data-scq="-1" data-name="${esc(r.name)}" aria-label="One less ${esc(r.name)}">−</button>
+          <input class="num" type="number" min="0" inputmode="numeric" value="${r.qty}" data-scset data-name="${esc(r.name)}" aria-label="Amount of ${esc(r.name)}">
+          <button type="button" data-scq="1" data-name="${esc(r.name)}" aria-label="One more ${esc(r.name)}">+</button>
+        </div>
+        <button class="sc-rm" type="button" data-scrm data-name="${esc(r.name)}" aria-label="Remove ${esc(r.name)}" title="Not in the picture? Remove it">×</button></div>`;
+    }).join("")}</div>${scanNote ? `<div class="note">${scanNote}</div>` : ""}${seenHtml}`;
+}
+function scanSetQty(name, qty) {
+  scanTouched.add(name);
+  const r = scanRows.find(x => x.name === name); if (!r) return;
+  r.qty = Math.max(0, Math.min(999, Math.floor(qty) || 0));
+  if (!r.qty) scanRows = scanRows.filter(x => x !== r);
+  scanRender();
+}
+async function scanRun(src) {
+  const my = ++scanSeq;
+  if (!scanDlg.open) scanDlg.showModal();
+  scanRows = []; scanSeen = []; scanTouched = new Set(); scanNote = ""; scanBusy = true; scanRender();
+  const live = () => my === scanSeq;
+  try {
+    scanStatus("Opening the picture…", .03);
+    let base;
+    try { base = await scanBase(src) } catch { throw Object.assign(new Error("picture"), { kind: "picture" }) }
+    if (!live()) return;
+    const th = document.createElement("canvas"), tk = Math.min(1, 240 / Math.max(base.width, base.height));
+    th.width = Math.max(1, Math.round(base.width * tk)); th.height = Math.max(1, Math.round(base.height * tk));
+    th.getContext("2d").drawImage(base, 0, 0, th.width, th.height);
+    $("scThumb").src = th.toDataURL("image/png"); $("scDrop").classList.add("has"); $("scPick").textContent = "Choose another picture";
+    let step = 0;
+    ocrLog = m => { if (!live()) return;
+      if (m.status === "recognizing text") scanStatus(step ? "Looking once more for darker text…" : "Reading the picture…", .3 + (step + (m.progress || 0)) * .35);
+      else scanStatus("Getting the reader ready (first time only)…", .05 + .25 * (m.progress || 0)) };
+    scanStatus("Getting the reader ready…", .05);
+    let w;
+    try { w = await within(ocrWorker(), 60000, "the reader took too long to load") } catch (e) { ocrReady = null; throw Object.assign(e, { kind: "load" }) }
+    if (!live()) return;
+    const idx = ocrNames();
+    for (step = 0; step < OCR_LOOKS.length; step++) {
+      scanStatus(step ? "Looking once more for darker text…" : "Reading the picture…", .3 + step * .35);
+      const r = await within(w.recognize(scanLook(base, OCR_LOOKS[step]), {}, { blocks: true }), 120000, "reading took too long");
+      if (!live()) return;
+      const { found, seen } = ocrMatch(r.data.words, idx);
+      for (const [name, qty] of found) {
+        if (scanTouched.has(name)) continue;
+        const row = scanRows.find(x => x.name === name);
+        if (row) row.qty = Math.max(row.qty, qty); else scanRows.push({ name, qty });
+      }
+      for (const line of seen) if (line.length > 1 && !scanSeen.includes(line)) scanSeen.push(line);
+      scanSeen = scanSeen.slice(0, 80);
+      scanRender();
+    }
+    if (!scanRows.length && !scanTouched.size) scanNote = scanSeen.length
+      ? "No item names from the list found in this picture. Check the spelling is readable, or try a sharper or closer screenshot."
+      : "No text found in this picture. The reader needs the item names written out: it can't recognise icons on their own.";
+    else scanNote = "Check the list: remove anything that isn't in the picture and fix the amounts.";
+    scanStatus(null);
+  } catch (e) {
+    if (!live()) return;
+    scanStatus(null);
+    const elsewhere = SITE_URL && !location.href.startsWith(SITE_URL);
+    scanNote = e.kind === "picture" ? "Couldn't open that picture. Use a PNG or JPG screenshot."
+      : e.kind === "load" ? "The screenshot reader couldn't load. Check your connection and try again." +
+        (elsewhere ? ` If it keeps failing here, it works on the <a href="${esc(SITE_URL)}" target="_blank" rel="noopener">main site</a>.` : "")
+      : "Something went wrong while reading the picture. Try again, or try a smaller picture.";
+  } finally {
+    if (live()) { scanBusy = false; ocrLog = null; ocrRest(); scanRender() }
+  }
+}
+function scanOpen() { if (!scanDlg.open) scanDlg.showModal() }
+const scanPic = files => [...(files || [])].find(f => f.type.startsWith("image/"));
+/* an example in the style of a game screenshot, made from the six most valuable items */
+function scanDemo() {
+  const picks = [...items].filter(it => it.value).sort((a, b) => b.value - a.value).slice(0, 6);
+  const c = document.createElement("canvas"); c.width = 720; c.height = 440; const x = c.getContext("2d");
+  x.fillStyle = "#16222c"; x.fillRect(0, 0, c.width, c.height);
+  const cols = ["#6a3aa8", "#2b66ac", "#a8453c", "#2f8f5f", "#a87a2b", "#2b8fa8"];
+  picks.forEach((it, i) => {
+    const px = 20 + (i % 3) * 232, py = 20 + (i > 2 ? 210 : 0);
+    x.fillStyle = cols[i]; x.beginPath(); x.roundRect ? x.roundRect(px, py, 216, 190, 14) : x.rect(px, py, 216, 190); x.fill();
+    x.fillStyle = "rgba(255,255,255,.16)"; x.beginPath(); x.arc(px + 108, py + 78, 46, 0, 7); x.fill();
+    const words = it.name.split(" "), lines = [""];
+    for (const w of words) { if ((lines[lines.length - 1] + " " + w).trim().length > 16 && lines[lines.length - 1]) lines.push(w); else lines[lines.length - 1] = (lines[lines.length - 1] + " " + w).trim() }
+    x.font = "bold 19px Arial, sans-serif"; x.textAlign = "center"; x.lineJoin = "round"; x.lineWidth = 4; x.strokeStyle = "#000"; x.fillStyle = "#fff";
+    lines.slice(0, 2).forEach((l, k) => { x.strokeText(l, px + 108, py + 150 + k * 24); x.fillText(l, px + 108, py + 150 + k * 24) });
+  });
+  return c;
+}
+$("scanBtn").onclick = $("scanBtn2").onclick = scanOpen;
+$("scFile").addEventListener("change", e => { const f = scanPic(e.target.files); e.target.value = ""; if (f) scanRun(f) });
+$("scDemo").onclick = () => scanRun(scanDemo());
+scanDlg.addEventListener("click", e => {
+  if (e.target === scanDlg || e.target.closest("[data-close]")) return scanDlg.close();
+  const s = e.target.closest("[data-scq]");
+  if (s) { const r = scanRows.find(x => x.name === s.dataset.name); return r && scanSetQty(r.name, r.qty + +s.dataset.scq) }
+  const rm = e.target.closest("[data-scrm]"); if (rm) return scanSetQty(rm.dataset.name, 0);
+  const add = e.target.closest("[data-scadd]");
+  if (add) {
+    const rows = scanRows.filter(r => byName.has(r.name)); if (!rows.length) return;
+    const side = add.dataset.scadd;
+    for (const r of rows) trade[side][r.name] = (trade[side][r.name] || 0) + r.qty;
+    update(); scanDlg.close(); calc.classList.add("opened");
+    const n = rows.reduce((t, r) => t + r.qty, 0);
+    toast(`Added ${n} item${n === 1 ? "" : "s"} to ${side === "give" ? "You give" : "You get"}`);
+  }
+});
+scanDlg.addEventListener("change", e => { const inp = e.target.closest("[data-scset]"); if (inp) scanSetQty(inp.dataset.name, +inp.value) });
+scanDlg.addEventListener("close", () => { scanSeq++; scanBusy = false; ocrLog = null; scanStatus(null); if (ocrReady) ocrRest() });
+const scDrop = $("scDrop");
+for (const ev of ["dragenter", "dragover"]) scDrop.addEventListener(ev, e => { e.preventDefault(); scDrop.classList.add("over") });
+for (const ev of ["dragleave", "drop"]) scDrop.addEventListener(ev, () => scDrop.classList.remove("over"));
+/* a picture dropped anywhere on the page, or pasted (Ctrl+V), goes straight to the reader */
+window.addEventListener("dragover", e => { if (e.dataTransfer && [...e.dataTransfer.types].includes("Files")) e.preventDefault() });
+window.addEventListener("drop", e => { const f = scanPic(e.dataTransfer && e.dataTransfer.files); if (f) { e.preventDefault(); scanRun(f) } });
+window.addEventListener("paste", e => { const f = scanPic(e.clipboardData && e.clipboardData.files); if (f) { e.preventDefault(); scanRun(f) } });
 
 renderGrid();
 update();
